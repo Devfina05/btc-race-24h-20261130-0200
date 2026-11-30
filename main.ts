@@ -17,8 +17,10 @@
 // bounce, which is how the one big swing in the window starts:
 //
 //   - Arm: the close has fallen at least 100 bps over the last 30 bars
-//     AND the latest bar closed up on the previous close and above its
-//     own open — the fall is over and buyers are stepping back in.
+//     AND the latest bar closed up on the previous close, above its
+//     own open, and at least 15 bps above its low — the fall is over and
+//     buyers are stepping back in, not just printing a green close
+//     while the bar still slides into its low.
 //   - Enter: the whole $1,000, one position, no averaging down.
 //   - Exit: a trailing stop 150 bps below the highest close since entry,
 //     or a hard stop 120 bps below the entry reference. No fixed
@@ -47,6 +49,11 @@ const WINDOW_BARS = 1440; // the race is 1,440 one-minute bars (see RULES)
 const LOOKBACK = 30; // bars over which the entry fall is measured
 const ENTRY_DROP_BPS = 100n; // main entry: 30-bar fall at least this deep
 const PROBE_DROP_BPS = 50n; // probe entry: shallower fall is enough
+const BOUNCE_RECOVERY_BPS = 15n; // the bounce bar must close this far above its low:
+// a bar that closes at its low is still sliding, not bouncing, however
+// green its close-to-close print looks. 15 bps keeps the dev window's
+// swing entry (checked in the offline backtest) while 25 bps kills it,
+// so the level is set from the data, not guessed.
 const TRAIL_BPS = 150n; // exit when the close falls this far below its peak
 const STOP_BPS = 120n; // exit when the close falls this far below entry
 const PROBE_STOP_BPS = 60n; // the probe's tighter stop
@@ -128,8 +135,13 @@ await runBars({
 
     const monthAgo = closes[0];
     const fell = bpsDrop(monthAgo, close);
-    // The bounce: this bar closed up on the last and above its own open.
-    const bouncing = close > prevClose && close > open;
+    // The bounce: this bar closed up on the last, above its own open, and
+    // recovered off its low — a close printed at the low is still sliding.
+    const low = BigInt(bar.l);
+    const bouncing =
+      close > prevClose &&
+      close > open &&
+      close >= low + (low * BOUNCE_RECOVERY_BPS) / 10000n;
     if (!bouncing) return [];
 
     const room = state.weightRoom(SYMBOL);
